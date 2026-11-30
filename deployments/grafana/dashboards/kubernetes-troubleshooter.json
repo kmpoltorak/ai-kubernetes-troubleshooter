@@ -1,7 +1,7 @@
 {
   "uid": "kubernetes-troubleshooter",
   "title": "AI Kubernetes Troubleshooter",
-  "description": "Investigations, Kubernetes diagnostics and API calls, LLM analysis and HTTP API metrics.",
+  "description": "Triage SLIs, investigations, Kubernetes diagnostics and API calls, LLM analysis and HTTP API metrics.",
   "tags": [
     "kubernetes-troubleshooter",
     "kubernetes",
@@ -9,7 +9,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "30s",
@@ -193,7 +193,8 @@
         },
         "colorMode": "value",
         "graphMode": "none"
-      }
+      },
+      "description": "Share of completed investigation attempts among all attempts in the selected time range."
     },
     {
       "id": 5,
@@ -236,7 +237,8 @@
         },
         "colorMode": "value",
         "graphMode": "none"
-      }
+      },
+      "description": "Time spent on the investigation attempt, excluding time in the durable queue."
     },
     {
       "id": 6,
@@ -364,13 +366,176 @@
       }
     },
     {
+      "id": 23,
+      "type": "row",
+      "title": "Triage SLIs",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "type": "stat",
+      "title": "Successful triage completion",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "(sum(increase(triage_completed_total{outcome=~\"report|no_evidence\"}[$__range])) or vector(0)) / (sum(increase(triage_completed_total[$__range])) > 0)",
+          "legendFormat": "",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "noValue": "No completed jobs"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "none",
+        "graphMode": "none"
+      },
+      "description": "Share of terminal jobs that produced a valid report in the selected time range. A valid finding of insufficient evidence counts as success."
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Triage outcomes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (outcome) (rate(triage_completed_total[$__rate_interval]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Terminal jobs per second, grouped by report, no_evidence and system_error."
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Time to report",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(time_to_report_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(time_to_report_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Time from job acceptance to durable report, including queue time and any retries. Includes reports with insufficient evidence."
+    },
+    {
       "id": 8,
       "type": "row",
       "title": "Investigations",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 14,
         "w": 24,
         "h": 1
       },
@@ -386,7 +551,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -432,7 +597,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 6,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -484,7 +649,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 23,
         "w": 24,
         "h": 1
       },
@@ -500,7 +665,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -547,7 +712,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 15,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -593,7 +758,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 15,
+        "y": 24,
         "w": 8,
         "h": 8
       },
@@ -637,7 +802,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 32,
         "w": 24,
         "h": 1
       },
@@ -653,7 +818,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -699,7 +864,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 24,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -754,7 +919,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 24,
+        "y": 33,
         "w": 8,
         "h": 8
       },
@@ -798,7 +963,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 41,
         "w": 24,
         "h": 1
       },
@@ -814,7 +979,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 42,
         "w": 8,
         "h": 8
       },
@@ -860,7 +1025,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 33,
+        "y": 42,
         "w": 8,
         "h": 8
       },
@@ -906,7 +1071,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 33,
+        "y": 42,
         "w": 8,
         "h": 8
       },

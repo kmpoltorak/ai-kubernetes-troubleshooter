@@ -1,8 +1,8 @@
 # Configuration reference
 
-All settings are environment variables; the app refuses to start on invalid values
-and reports every problem at once. Several clusters are configured with a file,
-see [several clusters](clusters.md).
+Settings come from environment variables. Invalid application settings stop
+startup and are reported together. OTLP setup errors are logged as warnings.
+See [several clusters](clusters.md) for configuring multiple clusters from a file.
 
 ## Required to start
 
@@ -30,7 +30,7 @@ for example during a provider outage, the app logs a warning and starts.
 | Variable | Default | Meaning |
 |---|---|---|
 | `APP_ENV`, `HTTP_PORT`, `LOG_LEVEL` | `development`, `8080`, `info` | |
-| `AUTH_ENABLED` | `false` | no login/provider needed when off; checks UI, API and metrics through OAuth2 Proxy when on |
+| `AUTH_ENABLED` | `false` | no login/provider needed when off; checks UI, API, MCP and metrics through OAuth2 Proxy when on |
 | `AUTH_PROXY_URL` | `http://127.0.0.1:4180` | internal OAuth2 Proxy origin; Compose uses its own service address |
 | `AUTH_PUBLIC_URL` | empty | required when auth is on; HTTPS origin, or HTTP loopback for local auth tests |
 | `DATABASE_URL` | | required; your PostgreSQL. Inside Docker, `localhost` is the container |
@@ -57,6 +57,10 @@ for example during a provider outage, the app logs a warning and starts.
 | `JOB_TIMEOUT`, `JOB_QUEUE_CAPACITY` | `15m`, `100` | total time from acceptance; maximum waiting jobs |
 | `MAX_CONCURRENT_INVESTIGATIONS` | `4` | valid active leases across replicas sharing the database |
 | `RATE_LIMIT_RPS` | `5` | per-IP rate limit |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | enable traces over OTLP/HTTP; base URL with `/v1/traces` appended |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | empty | full OTLP/HTTP traces URL; overrides the base URL |
+| `OTEL_EXPORTER_OTLP_HEADERS` | empty | comma-separated `key=value` headers for the collector; pass credentials through Secrets or the environment |
+| `OTEL_SERVICE_NAME` | `ai-kubernetes-troubleshooter` | service name to search for in Tempo |
 
 ## Simulation
 

@@ -6,6 +6,8 @@ metadata:
 data:
   APP_ENV: production
   LOG_LEVEL: info
+  # Optional OTLP/HTTP base URL for Tempo or an OpenTelemetry Collector.
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.monitoring.svc:4318
   # No identity provider needed for local/test installs. Use ../kubernetes-authenticated
   # with AUTH_ENABLED=true when access must require login.
   AUTH_ENABLED: "false"

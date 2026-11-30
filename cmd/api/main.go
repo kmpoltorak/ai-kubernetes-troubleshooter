@@ -20,6 +20,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-logr/logr"
+	"go.opentelemetry.io/otel"
+
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/api"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/config"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/incidents"
@@ -99,6 +102,23 @@ func run(args []string) error {
 	provider := llm.FromConfig(cfg)
 	if err := checkModel(ctx, log, provider, cfg.LLMModel); err != nil {
 		return err
+	}
+
+	// The OTLP SDK can include raw environment header values in its parse logs.
+	otel.SetLogger(logr.Discard())
+	tracing, err := observability.NewTraceProvider(ctx)
+	if err != nil {
+		log.Warn("could not set up tracing", "error", err)
+	} else if tracing != nil {
+		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) { log.Warn("trace export failed") }))
+		otel.SetTracerProvider(tracing)
+		defer func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := tracing.Shutdown(flushCtx); err != nil {
+				log.Warn("trace shutdown failed")
+			}
+		}()
 	}
 
 	runtime := api.RuntimeFrom(cfg)
