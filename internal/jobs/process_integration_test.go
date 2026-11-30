@@ -18,6 +18,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/investigation"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/jobs"
@@ -84,6 +89,55 @@ func startWorkers(t *testing.T, svc *jobs.Service) {
 			t.Error("worker did not stop")
 		}
 	})
+}
+
+func TestDurableWorkerTrace(t *testing.T) {
+	s, pool := workerDB(t)
+	inc := workerIncident(t, s, pool)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "fixture provider unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(endpoint.Close)
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	model := llm.NewOpenAIProvider(endpoint.URL, "fixture", "fixture", "", time.Second)
+	svc := jobs.New(s, workerEngine(t, s, model), slog.New(slog.NewTextHandler(io.Discard, nil)), workerConfig())
+	accepted, err := svc.Submit(t.Context(), inc.ID, domain.NewID(), investigation.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); svc.Run(ctx) }()
+	result, err := svc.Wait(ctx, inc.ID, accepted.Job.ID)
+	cancel()
+	<-done
+	if err != nil || result.Job.Status != domain.InvestigationFailed || len(result.Result.Evidence) == 0 {
+		t.Fatalf("expected successful collection and a provider failure: %+v, %v", result.Job, err)
+	}
+	spans := map[string]sdktrace.ReadOnlySpan{}
+	for _, span := range recorder.Ended() {
+		spans[span.Name()] = span
+	}
+	root, queue, evidence, client := spans["triage.run"], spans["triage.queue.wait"], spans["triage.evidence.collect"], spans["chat fixture"]
+	if root == nil || queue == nil || evidence == nil || client == nil {
+		t.Fatalf("missing spans: %v", spans)
+	}
+	for _, span := range []sdktrace.ReadOnlySpan{queue, evidence, client} {
+		if span.SpanContext().TraceID() != root.SpanContext().TraceID() || span.Parent().SpanID() != root.SpanContext().SpanID() {
+			t.Errorf("%s is outside the job trace", span.Name())
+		}
+	}
+	if !queue.StartTime().Equal(accepted.Job.CreatedAt) || !queue.EndTime().Equal(result.Result.Investigation.StartedAt) {
+		t.Errorf("queue span uses wrong timestamps: %v to %v", queue.StartTime(), queue.EndTime())
+	}
+	if root.Status().Code != codes.Error || client.Status().Code != codes.Error || evidence.Status().Code == codes.Error {
+		t.Errorf("wrong span statuses: root=%v client=%v evidence=%v", root.Status(), client.Status(), evidence.Status())
+	}
 }
 
 type pausedRunner struct {

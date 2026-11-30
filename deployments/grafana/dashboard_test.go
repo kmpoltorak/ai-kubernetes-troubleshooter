@@ -9,6 +9,36 @@ import (
 	"testing"
 )
 
+type source struct{ Type, UID string }
+
+type dashboard struct {
+	Templating struct {
+		List []struct{ Name, Type, Query string } `json:"list"`
+	} `json:"templating"`
+	Panels []struct {
+		Title      string  `json:"title"`
+		Type       string  `json:"type"`
+		Datasource *source `json:"datasource"`
+		Targets    []struct {
+			Expr       string  `json:"expr"`
+			Datasource *source `json:"datasource"`
+		} `json:"targets"`
+	} `json:"panels"`
+}
+
+func readDashboard(t *testing.T) dashboard {
+	t.Helper()
+	raw, err := os.ReadFile("dashboards/kubernetes-troubleshooter.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dash dashboard
+	if err := json.Unmarshal(raw, &dash); err != nil {
+		t.Fatal(err)
+	}
+	return dash
+}
+
 // TestDashboardUsesExportedMetrics fails when a panel queries a metric the
 // application does not register, e.g. after a rename.
 func TestDashboardUsesExportedMetrics(t *testing.T) {
@@ -23,24 +53,9 @@ func TestDashboardUsesExportedMetrics(t *testing.T) {
 		}
 	}
 
-	raw, err := os.ReadFile("dashboards/kubernetes-troubleshooter.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dash struct {
-		Panels []struct {
-			Title   string `json:"title"`
-			Targets []struct {
-				Expr string `json:"expr"`
-			} `json:"targets"`
-		} `json:"panels"`
-	}
-	if err := json.Unmarshal(raw, &dash); err != nil {
-		t.Fatal(err)
-	}
 	metric := regexp.MustCompile(`\b[a-z][a-z_]*_(total|seconds_bucket|seconds_sum|seconds_count)\b`)
 	queries := 0
-	for _, p := range dash.Panels {
+	for _, p := range readDashboard(t).Panels {
 		for _, tgt := range p.Targets {
 			queries++
 			found := metric.FindAllString(tgt.Expr, -1)
@@ -59,30 +74,36 @@ func TestDashboardUsesExportedMetrics(t *testing.T) {
 	}
 }
 
+func TestDashboardTriageSLIs(t *testing.T) {
+	queries := map[string]string{}
+	for _, p := range readDashboard(t).Panels {
+		for _, tgt := range p.Targets {
+			queries[p.Title] += tgt.Expr + "\n"
+		}
+	}
+	for panel, required := range map[string][]string{
+		"Successful triage completion": {
+			`triage_completed_total{outcome=~"report|no_evidence"}`,
+			`/ (sum(increase(triage_completed_total[$__range])) > 0)`,
+		},
+		"Triage outcomes": {`sum by (outcome) (rate(triage_completed_total[`},
+		"Time to report": {
+			`histogram_quantile(0.50, sum by (le) (rate(time_to_report_seconds_bucket[`,
+			`histogram_quantile(0.95, sum by (le) (rate(time_to_report_seconds_bucket[`,
+		},
+	} {
+		for _, expr := range required {
+			if !strings.Contains(queries[panel], expr) {
+				t.Errorf("panel %q queries %q, want %q", panel, queries[panel], expr)
+			}
+		}
+	}
+}
+
 // TestDashboardImportsIntoAnyGrafana fails when a panel or query is tied to a
 // data source that exists only in one Grafana instead of the selectable variable.
 func TestDashboardImportsIntoAnyGrafana(t *testing.T) {
-	raw, err := os.ReadFile("dashboards/kubernetes-troubleshooter.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	type source struct{ Type, UID string }
-	var dash struct {
-		Templating struct {
-			List []struct{ Name, Type, Query string } `json:"list"`
-		} `json:"templating"`
-		Panels []struct {
-			Title      string  `json:"title"`
-			Type       string  `json:"type"`
-			Datasource *source `json:"datasource"`
-			Targets    []struct {
-				Datasource *source `json:"datasource"`
-			} `json:"targets"`
-		} `json:"panels"`
-	}
-	if err := json.Unmarshal(raw, &dash); err != nil {
-		t.Fatal(err)
-	}
+	dash := readDashboard(t)
 	variable := false
 	for _, v := range dash.Templating.List {
 		variable = variable || (v.Name == "datasource" && v.Type == "datasource" && v.Query == "prometheus")

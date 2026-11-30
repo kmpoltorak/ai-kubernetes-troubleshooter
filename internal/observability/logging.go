@@ -1,5 +1,4 @@
-// Package observability provides structured logging with request context and
-// Prometheus metrics.
+// Package observability provides structured logging, metrics and tracing.
 package observability
 
 import (
@@ -8,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/redact"
 )
@@ -49,7 +50,9 @@ func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	if id, ok := ctx.Value(requestIDKey).(string); ok {
 		r.AddAttrs(slog.String("request_id", id))
 	}
-	if id, ok := ctx.Value(traceIDKey).(string); ok {
+	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		r.AddAttrs(slog.String("trace_id", span.TraceID().String()))
+	} else if id, ok := ctx.Value(traceIDKey).(string); ok {
 		r.AddAttrs(slog.String("trace_id", id))
 	}
 	if user, ok := ctx.Value(userKey).(string); ok {

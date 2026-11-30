@@ -187,6 +187,7 @@ func (s *Store) ClaimJob(ctx context.Context, maxConcurrent, capacity int, lease
 	if failed > 0 {
 		observability.JobRecoveriesTotal.WithLabelValues("failed").Add(float64(failed))
 		observability.JobsFinishedTotal.WithLabelValues("failed").Add(float64(failed))
+		observability.TriageCompletedTotal.WithLabelValues(observability.TriageSystemError).Add(float64(failed))
 	}
 	if claim.Token == "" {
 		return claim, domain.ErrNotFound
@@ -257,6 +258,7 @@ func (s *Store) CompleteJob(ctx context.Context, c domain.Claim, rec domain.Inve
 		return err
 	}
 	again := false
+	var completedAt time.Time
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		// Match enqueue/recovery lock order before taking the job row lock.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, jobLockID); err != nil {
@@ -277,11 +279,10 @@ func (s *Store) CompleteJob(ctx context.Context, c domain.Claim, rec domain.Inve
 				return err
 			}
 		}
-		var now time.Time
-		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&completedAt); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE investigations SET status=$2,error=$3,completed_at=$4 WHERE id=$1`, rec.Investigation.ID, rec.Investigation.Status, rec.Investigation.Error, now); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE investigations SET status=$2,error=$3,completed_at=$4 WHERE id=$1`, rec.Investigation.ID, rec.Investigation.Status, rec.Investigation.Error, completedAt); err != nil {
 			return err
 		}
 		if err := ownedJob(ctx, tx, c); err != nil {
@@ -289,10 +290,10 @@ func (s *Store) CompleteJob(ctx context.Context, c domain.Claim, rec domain.Inve
 		}
 		if rec.Investigation.Status == domain.InvestigationFailed {
 			var err error
-			again, err = retryJob(ctx, tx, c.Job, rec.Investigation.Error, retry && stage != "analyzing", capacity, now)
+			again, err = retryJob(ctx, tx, c.Job, rec.Investigation.Error, retry && stage != "analyzing", capacity, completedAt)
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE investigation_jobs SET status='completed',stage='completed',completed_at=$2,error='',lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()`, c.Job.ID, now)
+		tag, err := tx.Exec(ctx, `UPDATE investigation_jobs SET status='completed',stage='completed',completed_at=$2,error='',lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()`, c.Job.ID, completedAt)
 		if err == nil && tag.RowsAffected() != 1 {
 			return domain.ErrLeaseLost
 		}
@@ -305,6 +306,15 @@ func (s *Store) CompleteJob(ctx context.Context, c domain.Claim, rec domain.Inve
 			observability.JobRecoveriesTotal.WithLabelValues("retried").Inc()
 		} else {
 			observability.JobsFinishedTotal.WithLabelValues(string(rec.Investigation.Status)).Inc()
+			outcome := observability.TriageSystemError
+			if rec.Report != nil {
+				outcome = observability.TriageReport
+				if rec.Report.Analysis.Verdict == "inconclusive" {
+					outcome = observability.TriageNoEvidence
+				}
+				observability.TimeToReport.Observe(max(0, completedAt.Sub(c.Job.CreatedAt).Seconds()))
+			}
+			observability.TriageCompletedTotal.WithLabelValues(outcome).Inc()
 		}
 	}
 	return err

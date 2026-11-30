@@ -49,12 +49,28 @@ func randomHex(n int) string {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status  int
+	noStore bool
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
+	s.preventCaching()
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(data []byte) (int, error) {
+	s.preventCaching()
+	return s.ResponseWriter.Write(data)
+}
+
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s *statusRecorder) preventCaching() {
+	if s.noStore {
+		// Retain no-store for incident data after the MCP transport sets its cache directives.
+		s.Header().Set("Cache-Control", "no-store, no-cache, no-transform")
+	}
 }
 
 // observe records metrics and an access log line. It must wrap the mux
@@ -63,7 +79,7 @@ func (s *statusRecorder) WriteHeader(code int) {
 func observe(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, noStore: r.URL.Path == mcpPath}
 		next.ServeHTTP(rec, r)
 
 		route := r.Pattern
@@ -104,14 +120,14 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/oauth2/") {
+		if r.URL.Path == mcpPath || strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/oauth2/") {
 			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// rateLimit applies a token bucket per client IP to /api/ routes, or all
+// rateLimit applies a token bucket per client IP to /api/ and /mcp, or all
 // non-probe routes when auth is enabled. The client IP is the TCP peer: X-Forwarded-For is not
 // trusted because any client can set it. Behind an ingress, the limit
 // therefore applies per ingress replica, which still caps total load.
@@ -121,7 +137,7 @@ func rateLimit(rps float64, protectAll bool, next http.Handler) http.Handler {
 	limiters := map[string]*rate.Limiter{}
 	burst := max(int(rps*2), 1)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/health" || r.URL.Path == "/ready" || (!protectAll && !strings.HasPrefix(r.URL.Path, "/api/")) {
+		if r.URL.Path == "/health" || r.URL.Path == "/ready" || (!protectAll && r.URL.Path != mcpPath && !strings.HasPrefix(r.URL.Path, "/api/")) {
 			next.ServeHTTP(w, r)
 			return
 		}
