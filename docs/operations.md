@@ -12,9 +12,39 @@ Kubernetes manifests see the [README](../README.md#kubernetes-deployment).
 | OAuth2 Proxy | `AUTH_ENABLED=true` | `authentication` | `/ready` and protected routes return `503` |
 | OpenAI, Anthropic or Gemini | only when selected | none | analysis fails, evidence is kept, `502` on the waiting endpoint |
 | metrics-server, Secret metadata RBAC, node RBAC | optional | none | that diagnostic is recorded as failed, the investigation continues |
+| Tempo or OpenTelemetry Collector | optional | none | trace export can fail while triage and Prometheus metrics continue |
 
 `/ready` only pings PostgreSQL, so it can stay ready while writes fail, for
 example when the database disk is full.
+
+## Observability
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the OTLP/HTTP base URL of a Tempo
+distributor or an OpenTelemetry Collector that forwards to Tempo. For example,
+add `OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.monitoring.svc:4318` to
+`troubleshooter-config` and restart the deployment. Set `OTEL_EXPORTER_OTLP_HEADERS`
+in `troubleshooter-secrets` when the receiver requires authentication. The same
+variables can be set in `.env` for Compose. See [configuration](configuration.md#variables)
+and the [Tempo receiver guide](https://grafana.com/docs/tempo/latest/set-up-for-tracing/instrument-send/set-up-collector/otel-collector/).
+
+In Grafana Explore, select the Tempo data source and search for service
+`ai-kubernetes-troubleshooter` and span `triage.run`. Each worker attempt has
+one trace with its job UUID and attempt number. The `triage.queue.wait` span
+covers acceptance to claim for the first attempt and eligibility to claim for
+a retry. Jobs that expire before a claim appear in the SLI metrics.
+`triage.evidence.collect` shows the duration, evidence count and
+diagnostic count. OpenAI, Anthropic and Gemini spans include model, elapsed time,
+and input and output tokens when reported by the provider. The rules analyzer
+runs locally. Trace attributes omit prompts, logs and diagnostic content.
+
+Scrape `/metrics` on each replica and import the
+[Grafana dashboard](../deployments/grafana/dashboards/kubernetes-troubleshooter.json)
+with your Prometheus data source. Its **Triage SLIs** row shows:
+
+| SLI | Measurement |
+|---|---|
+| Successful triage completion | `triage_completed_total` labels `report` and `no_evidence` divided by all terminal outcomes. `no_evidence` means a persisted report with verdict `inconclusive`. `system_error` covers failed jobs, including those that expire before a worker can claim them. A retry in progress does not count. |
+| Time to report | `time_to_report_seconds` p50 and p95 from acceptance to the saved report, including queueing and retries. Both `report` and `no_evidence` contribute; failed jobs never contribute a duration. |
 
 ## RBAC
 

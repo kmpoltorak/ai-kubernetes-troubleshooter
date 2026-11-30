@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
+	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/observability"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 )
 
 func jobIncident(t *testing.T, s *Store) domain.Incident {
@@ -68,6 +72,86 @@ func completedJob(c domain.Claim) domain.InvestigationRecord {
 	inv.CompletedAt = &now
 	a := domain.Analysis{Summary: "exists", RootCause: "test", Confidence: 0.8, Severity: domain.SeverityLow, Evidence: []domain.EvidenceReference{{Source: "get_namespace", Description: "exists"}}, RecommendedActions: []string{"inspect workload"}, SafeCommands: []string{"kubectl get pods"}}
 	return domain.InvestigationRecord{Investigation: inv, Report: &domain.Report{ID: domain.NewID(), Provider: "rules/rules-v1", Analysis: a, RemediationActions: domain.RemediationActions(a), CreatedAt: now}}
+}
+
+func TestTriageSLIsObserveOnlyDurableTerminalJobs(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	outcomes := []string{"report", "no_evidence", "system_error"}
+	snapshot := func() ([]float64, *dto.Histogram) {
+		t.Helper()
+		counts := make([]float64, len(outcomes))
+		for i, outcome := range outcomes {
+			counts[i] = testutil.ToFloat64(observability.TriageCompletedTotal.WithLabelValues(outcome))
+		}
+		var metric dto.Metric
+		if err := observability.TimeToReport.Write(&metric); err != nil {
+			t.Fatal(err)
+		}
+		return counts, metric.GetHistogram()
+	}
+	before, histogram := snapshot()
+	j := queuedJob(t, s)
+	c := claimJob(t, s)
+	failed := domain.InvestigationRecord{Investigation: c.Investigation}
+	failed.Investigation.Status = domain.InvestigationFailed
+	failed.Investigation.Error = "temporary failure"
+	if err := s.CompleteJob(ctx, c, failed, true, 100); err != nil {
+		t.Fatal(err)
+	}
+	if counts, h := snapshot(); counts[2] != before[2] || h.GetSampleCount() != histogram.GetSampleCount() {
+		t.Fatalf("retried attempt recorded a terminal outcome: %v, %v", counts, h)
+	}
+	dueJob(t, s, j)
+	var elapsed float64
+	for i, verdict := range []string{"inconclusive", "no_fault_observed"} {
+		if i > 0 {
+			j = queuedJob(t, s)
+		}
+		c = claimJob(t, s)
+		if err := s.SaveProgress(ctx, c, jobStep(c), "analyzing"); err != nil {
+			t.Fatal(err)
+		}
+		completed := completedJob(c)
+		completed.Report.Analysis.Verdict = verdict
+		if err := s.CompleteJob(ctx, c, completed, false, 100); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CompleteJob(ctx, c, completed, false, 100); !errors.Is(err, domain.ErrLeaseLost) {
+			t.Fatalf("stale completion: %v", err)
+		}
+		job, err := s.GetJobState(ctx, j.IncidentID, j.ID)
+		if err != nil || job.CompletedAt == nil {
+			t.Fatalf("read completed job: %+v, %v", job, err)
+		}
+		elapsed += job.CompletedAt.Sub(job.CreatedAt).Seconds()
+	}
+	queuedJob(t, s)
+	c = claimJob(t, s)
+	failed.Investigation = c.Investigation
+	failed.Investigation.Status = domain.InvestigationFailed
+	if err := s.CompleteJob(ctx, c, failed, false, 100); err != nil {
+		t.Fatal(err)
+	}
+	expired := queuedJob(t, s)
+	if _, err := s.pool.Exec(ctx, `UPDATE investigation_jobs SET deadline_at=clock_timestamp() WHERE id=$1`, expired.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimJob(ctx, 4, 100, time.Second); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expired job was claimable: %v", err)
+	}
+	after, final := snapshot()
+	for i, want := range []float64{1, 1, 2} {
+		if delta := after[i] - before[i]; delta != want {
+			t.Errorf("outcome %s increased by %v, want %v", outcomes[i], delta, want)
+		}
+	}
+	if count := final.GetSampleCount() - histogram.GetSampleCount(); count != 2 {
+		t.Errorf("report latency sample count increased by %d, want 2", count)
+	}
+	if sum := final.GetSampleSum() - histogram.GetSampleSum(); math.Abs(sum-elapsed) > 1e-6 {
+		t.Errorf("total observed time to report = %v, want %v from job timestamps", sum, elapsed)
+	}
 }
 
 func TestJobsIdempotencyBeforeCapacity(t *testing.T) {

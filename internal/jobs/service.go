@@ -12,6 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/investigation"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/observability"
@@ -196,6 +201,18 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 func (s *Service) runClaim(ctx context.Context, c domain.Claim) {
+	tracer := otel.Tracer("troubleshooter/jobs")
+	queuedAt, claimedAt := c.Job.CreatedAt, c.Investigation.StartedAt
+	if c.Job.Attempts > 1 {
+		queuedAt = c.Job.NextRunAt
+	}
+	ctx, span := tracer.Start(ctx, "triage.run", trace.WithTimestamp(queuedAt), trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(attribute.String("triage.job.id", c.Job.ID), attribute.Int("triage.attempt", c.Job.Attempts)))
+	defer span.End()
+	// Database timestamps keep queue time on this trace even when another replica accepted the job.
+	_, wait := tracer.Start(ctx, "triage.queue.wait", trace.WithTimestamp(queuedAt))
+	wait.End(trace.WithTimestamp(claimedAt))
+
 	workCtx, cancel := context.WithDeadline(ctx, c.Job.DeadlineAt)
 	heartbeatDone := make(chan struct{})
 	var leaseErr error
@@ -220,6 +237,7 @@ func (s *Service) runClaim(ctx context.Context, c domain.Claim) {
 		cancel()
 		<-heartbeatDone
 		if v := recover(); v != nil {
+			span.SetStatus(codes.Error, "worker panic")
 			s.log.ErrorContext(ctx, "job worker panic", "job_id", c.Job.ID, "panic", v)
 		}
 	}()
@@ -229,6 +247,7 @@ func (s *Service) runClaim(ctx context.Context, c domain.Claim) {
 	cancel()
 	<-heartbeatDone
 	if ctx.Err() != nil || leaseErr != nil || errors.Is(runErr, investigation.ErrProgress) {
+		span.SetStatus(codes.Error, "job ownership interrupted")
 		s.log.WarnContext(ctx, "job ownership interrupted", "job_id", c.Job.ID, "error", errors.Join(leaseErr, runErr))
 		return
 	}
@@ -238,6 +257,9 @@ func (s *Service) runClaim(ctx context.Context, c domain.Claim) {
 	saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer stop()
 	if err := s.store.CompleteJob(saveCtx, c, rec, retry, s.cfg.Capacity); err != nil {
+		span.SetStatus(codes.Error, "could not persist result")
 		s.log.ErrorContext(ctx, "complete job", "job_id", c.Job.ID, "error", err)
+	} else if runErr != nil {
+		span.SetStatus(codes.Error, "investigation failed")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/config"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/redact"
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 // GeminiProvider calls the Gemini generateContent API over the same request
@@ -97,23 +98,29 @@ func (p *GeminiProvider) analyze(ctx context.Context, in AnalysisInput, maxOutpu
 	}
 	endpoint := p.baseURL + "/models/" + url.PathEscape(p.model) + ":generateContent"
 	var raw json.RawMessage
+	ctx, span := startInference(ctx, semconv.GenAIOperationNameGenerateContent, semconv.GenAIProviderNameGCPGemini, p.model)
+	defer func() { endInference(span, err) }()
 	if err := postJSON(ctx, evaluationClient(p.client, measured), endpoint, map[string]string{"x-goog-api-key": p.apiKey}, req, &raw, p.maxInputBytes); err != nil {
 		return result, fmt.Errorf("gemini: %w", effortHint(err, p.effort))
 	}
-	if measured {
+	if measured || span.IsRecording() {
 		var metadata struct {
 			ModelVersion string `json:"modelVersion"`
 			Usage        struct {
-				Input  *int64 `json:"promptTokenCount"`
-				Output *int64 `json:"candidatesTokenCount"`
-				Total  *int64 `json:"totalTokenCount"`
+				Input    *int64          `json:"promptTokenCount"`
+				Output   *int64          `json:"candidatesTokenCount"`
+				Total    *int64          `json:"totalTokenCount"`
+				Thoughts json.RawMessage `json:"thoughtsTokenCount"`
 			} `json:"usageMetadata"`
 		}
-		if err := json.Unmarshal(raw, &metadata); err != nil {
+		if json.Unmarshal(raw, &metadata) == nil {
+			result.ReportedModel = metadata.ModelVersion
+			result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.TotalTokens = metadata.Usage.Input, metadata.Usage.Output, metadata.Usage.Total
+			output := totalTokens(metadata.Usage.Output, optionalTokenCount(metadata.Usage.Thoughts))
+			recordInferenceResponse(span, result.ReportedModel, result.Usage.InputTokens, output)
+		} else if measured {
 			return result, fmt.Errorf("gemini: %w: invalid provider metadata", ErrInvalidOutput)
 		}
-		result.ReportedModel = metadata.ModelVersion
-		result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.TotalTokens = metadata.Usage.Input, metadata.Usage.Output, metadata.Usage.Total
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return result, fmt.Errorf("gemini: %w: decode response envelope: %w", ErrInvalidOutput, err)

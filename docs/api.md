@@ -20,6 +20,7 @@ and `/ready` requires login ([authentication](authentication.md)).
 | `GET` | `/api/v1/runtime` | `mode`, `clusters` (`name`, `allowed_namespaces`), `analyzer` (`provider`, `model`; for API providers also `reasoning_effort`, `max_output_tokens`, `max_input_bytes`, `timeout_seconds`), `limits` (investigation and job timeouts, queue capacity, concurrency, rate limit), `authentication`, `environment`, `log_level`, `scenarios` and `default_scenario` (simulation only), `resource_types` (the form's Kind list); no keys, URLs, kubeconfig contexts or OIDC settings; requires login when auth is on |
 | `GET` | `/api/v1/clusters` | `{clusters: [{name, status}]}`, status `ok`, `unreachable`, `unauthorized` (the API server rejected the kubeconfig credentials, `401`) or `simulated`; pings each cluster's API server |
 | `GET` | `/api/v1/targets?cluster=&namespace=&kind=` | `{names}`: objects of a supported kind in an allowed namespace for the form (`cluster` may be omitted when only one is configured) (live: listed from the cluster, at most 500; simulation: empty); `502 list_failed` when listing fails |
+| `POST` | `/mcp` | read-only MCP tools for stored incident data |
 | `GET` | `/docs/`, `/docs/{guide}` | these guides rendered as HTML; links to files outside `docs/` open on GitHub |
 | `GET` | `/health`, `/ready`, `/metrics` | liveness, readiness (database and Kubernetes `/version`; with several clusters, at least one must answer), Prometheus |
 
@@ -32,12 +33,33 @@ API errors are `{"error": {"code", "message"}, "request_id"}`: `400`
 for job storage errors, `502` `analysis_failed` with stored evidence on the waiting endpoint.
 Jobs survive client disconnects. See [queue, retries and upgrade instructions](durable-jobs.md).
 
+## MCP
+
+Point a Streamable HTTP MCP client at `http://localhost:8080/mcp` for local use
+or `https://troubleshooter.internal.example.com/mcp` for an authenticated
+installation. For the latter, configure the client's `Authorization: Bearer <JWT>`
+header with a token accepted by [OAuth2 Proxy](authentication.md#browser-api-and-metrics-clients).
+The endpoint supports MCP protocol versions `2025-06-18` and later. It is
+stateless and uses the same rate limit and data masking as REST.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `list_incidents` | optional `limit`, `offset` | stored incident summaries |
+| `get_incident` | `incident_id` | one stored incident |
+| `get_report` | `incident_id` | latest report and its evidence |
+| `list_investigations` | `incident_id`, optional `limit`, `offset` | attempts, including failures |
+| `get_investigation` | `incident_id`, `investigation_id` | one attempt with saved evidence and any report |
+| `get_job` | `incident_id`, `job_id` | job status and its current attempt |
+
+IDs are UUIDs. List tools default to 20 results and allow up to 100. Tool calls
+return the same JSON records as the corresponding REST reads. Tools read
+existing records, including any progress saved by a running job.
+
 ## Observability
 
 Logs are JSON with request and trace IDs. Prometheus metrics are served at `/metrics`
-(the Kubernetes Deployment carries `prometheus.io/*` scrape annotations). Import
-[the Grafana dashboard](../deployments/grafana/dashboards/kubernetes-troubleshooter.json)
-into your Grafana and pick a Prometheus data source in its `Data source` variable.
+(the Kubernetes Deployment carries `prometheus.io/*` scrape annotations).
+See [observability](operations.md#observability) for Tempo and the Grafana dashboard.
 `/health` and `/ready` also expose `build: {version, revision, built_at}` publicly,
 including a failing readiness response. The UI shows the responding replica's
 version and short revision. See [build metadata](build-metadata.md) for defaults and build arguments.

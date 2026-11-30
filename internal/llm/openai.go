@@ -10,6 +10,7 @@ import (
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/config"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/redact"
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 // OpenAIProvider calls the OpenAI Chat Completions API
@@ -90,11 +91,13 @@ func (p *OpenAIProvider) analyze(ctx context.Context, in AnalysisInput, maxOutpu
 	}
 	headers := map[string]string{"Authorization": "Bearer " + p.apiKey}
 	var raw json.RawMessage
+	ctx, span := startInference(ctx, semconv.GenAIOperationNameChat, semconv.GenAIProviderNameOpenAI, p.model)
+	defer func() { endInference(span, err) }()
 	if err := postJSON(ctx, evaluationClient(p.client, measured), p.baseURL+"/chat/completions", headers, req, &raw, p.maxInputBytes); err != nil {
 		return result, fmt.Errorf("openai: %w", effortHint(err, p.effort))
 	}
 
-	if measured {
+	if measured || span.IsRecording() {
 		var metadata struct {
 			Model string `json:"model"`
 			Usage struct {
@@ -104,12 +107,13 @@ func (p *OpenAIProvider) analyze(ctx context.Context, in AnalysisInput, maxOutpu
 			} `json:"usage"`
 		}
 
-		if err := json.Unmarshal(raw, &metadata); err != nil {
+		if json.Unmarshal(raw, &metadata) == nil {
+			result.ReportedModel = metadata.Model
+			result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.TotalTokens = metadata.Usage.Input, metadata.Usage.Output, metadata.Usage.Total
+			recordInferenceResponse(span, result.ReportedModel, result.Usage.InputTokens, result.Usage.OutputTokens)
+		} else if measured {
 			return result, fmt.Errorf("openai: %w: invalid provider metadata", ErrInvalidOutput)
 		}
-		result.ReportedModel = metadata.Model
-		result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.TotalTokens = metadata.Usage.Input, metadata.Usage.Output, metadata.Usage.Total
-
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return result, fmt.Errorf("openai: %w: decode response envelope: %w", ErrInvalidOutput, err)

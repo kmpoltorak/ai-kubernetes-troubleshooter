@@ -1,4 +1,4 @@
-// Package api exposes the REST API over the standard library router.
+// Package api exposes the REST API and read-only MCP tools over the standard library router.
 package api
 
 import (
@@ -131,8 +131,9 @@ type Clusters interface {
 }
 
 // New returns the fully wired HTTP handler. checks are the readiness checks
-// by dependency name (database, kubernetes). API routes are rate limited per
-// client IP at rps requests per second; auth also limits other non-probe routes.
+// by dependency name (database, kubernetes). REST and MCP requests are rate
+// limited per client IP at rps requests per second. When auth is enabled, the
+// limit also applies to other non-probe routes.
 func New(svc *incidents.Service, jobService JobService, checks map[string]func(context.Context) error, log *slog.Logger, rps float64, auth config.Auth, runtime Runtime, live Clusters) http.Handler {
 	h := &handler{incidents: svc, jobs: jobService, checks: checks, log: log, build: buildinfo.Current()}
 	mux := http.NewServeMux()
@@ -152,6 +153,7 @@ func New(svc *incidents.Service, jobService JobService, checks map[string]func(c
 	mux.HandleFunc("GET /health", h.health)
 	mux.HandleFunc("GET /ready", h.readiness)
 	mux.Handle("GET /metrics", promhttp.Handler())
+	mux.Handle(mcpPath, h.mcpHandler(auth.Enabled))
 	registerDocs(mux)
 	registerUI(mux)
 	return recoverPanics(log, securityHeaders(withRequestIDs(rateLimit(rps, auth.Enabled, authenticate(auth, log, observe(log, mux))))))
@@ -178,15 +180,25 @@ func (h *handler) listIncidents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
-	list, err := h.incidents.List(r.Context(), limit, offset)
+	page, err := h.incidentPage(r.Context(), limit, offset)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+type incidentPage struct {
+	Incidents []domain.Incident `json:"incidents"`
+	Offset    int               `json:"offset"`
+}
+
+func (h *handler) incidentPage(ctx context.Context, limit, offset int) (incidentPage, error) {
+	list, err := h.incidents.List(ctx, limit, offset)
 	if list == nil {
 		list = []domain.Incident{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"incidents": list, "offset": offset})
+	return incidentPage{Incidents: list, Offset: offset}, err
 }
 
 // deleteIncidents removes incidents in bulk (one ID for a single delete). There

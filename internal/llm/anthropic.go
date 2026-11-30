@@ -11,6 +11,7 @@ import (
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/config"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/domain"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/redact"
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 // anthropicVersion rejects temperature, top_p and top_k on every model, so
@@ -84,22 +85,29 @@ func (p *AnthropicProvider) analyze(ctx context.Context, in AnalysisInput, maxOu
 	}
 	headers := map[string]string{"x-api-key": p.apiKey, "anthropic-version": anthropicVersion}
 	var raw json.RawMessage
+	ctx, span := startInference(ctx, semconv.GenAIOperationNameChat, semconv.GenAIProviderNameAnthropic, p.model)
+	defer func() { endInference(span, err) }()
 	if err := postJSON(ctx, evaluationClient(p.client, measured), p.baseURL+"/v1/messages", headers, req, &raw, p.maxInputBytes); err != nil {
 		return result, fmt.Errorf("anthropic: %w", effortHint(err, p.effort))
 	}
-	if measured {
+	if measured || span.IsRecording() {
 		var metadata struct {
 			Model string `json:"model"`
 			Usage struct {
-				Input  *int64 `json:"input_tokens"`
-				Output *int64 `json:"output_tokens"`
+				Input         *int64          `json:"input_tokens"`
+				Output        *int64          `json:"output_tokens"`
+				CacheRead     json.RawMessage `json:"cache_read_input_tokens"`
+				CacheCreation json.RawMessage `json:"cache_creation_input_tokens"`
 			} `json:"usage"`
 		}
-		if err := json.Unmarshal(raw, &metadata); err != nil {
+		if json.Unmarshal(raw, &metadata) == nil {
+			result.ReportedModel = metadata.Model
+			result.Usage.InputTokens, result.Usage.OutputTokens = metadata.Usage.Input, metadata.Usage.Output
+			input := totalTokens(metadata.Usage.Input, optionalTokenCount(metadata.Usage.CacheRead), optionalTokenCount(metadata.Usage.CacheCreation))
+			recordInferenceResponse(span, result.ReportedModel, input, result.Usage.OutputTokens)
+		} else if measured {
 			return result, fmt.Errorf("anthropic: %w: invalid provider metadata", ErrInvalidOutput)
 		}
-		result.ReportedModel = metadata.Model
-		result.Usage.InputTokens, result.Usage.OutputTokens = metadata.Usage.Input, metadata.Usage.Output
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return result, fmt.Errorf("anthropic: %w: decode response envelope: %w", ErrInvalidOutput, err)

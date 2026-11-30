@@ -110,7 +110,8 @@ Only `DATABASE_URL` is always required.
 | `LLM_PROVIDER`, `LLM_MODEL` | `rules`, none | `rules`, `openai`, `anthropic`, `gemini`; `LLM_MODEL` is required for the API providers and checked at startup against the provider's model list |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | | required for the matching provider; environment only |
 | `LLM_REASONING_EFFORT`, `LLM_MAX_OUTPUT_TOKENS` | `medium`, `16000` | sent to every provider (`off` for models without reasoning); the token limit includes thinking |
-| `AUTH_ENABLED` | `false` | login through OAuth2 Proxy for UI, API and metrics ([authentication](docs/authentication.md)) |
+| `AUTH_ENABLED` | `false` | login through OAuth2 Proxy for UI, API, MCP and metrics ([authentication](docs/authentication.md)) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | enable OpenTelemetry trace export over OTLP/HTTP to Tempo or a Collector ([observability](docs/operations.md#observability)) |
 
 ## API
 
@@ -123,7 +124,12 @@ The main endpoints; the full list, errors and UI behaviour are in the
 | `POST` | `/api/v1/incidents/{id}/jobs` | queue an investigation; UUID `Idempotency-Key` required; `202` + `Location` |
 | `POST` | `/api/v1/incidents/{id}/investigate` | same queue, waits for `201`/`502` |
 | `GET` | `/api/v1/incidents/{id}/report` | latest completed investigation with evidence and report ([schema v2](docs/analysis-contract.md)) |
+| `POST` | `/mcp` | read-only MCP tools for stored incidents, reports, investigation history and job status ([MCP reference](docs/api.md#mcp)) |
 | `GET` | `/health`, `/ready`, `/metrics` | liveness, readiness, Prometheus |
+
+The [Grafana dashboard](deployments/grafana/dashboards/kubernetes-troubleshooter.json)
+shows successful triage completion and time to a persisted report. Inconclusive
+reports and system failures have separate outcome labels.
 
 ## Data deletion
 

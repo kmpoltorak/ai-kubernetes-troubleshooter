@@ -15,6 +15,9 @@ import (
 	"sort"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/diagnostics"
@@ -203,7 +206,15 @@ type runner struct {
 // names from the pod spec), never from model output. It fails when the
 // target itself cannot be read: no diagnosis, least of all "healthy", can be
 // made about a resource that was not observed.
-func (r *runner) collect(ctx context.Context, t domain.Target) error {
+func (r *runner) collect(ctx context.Context, t domain.Target) (err error) {
+	ctx, span := otel.Tracer("troubleshooter/investigation").Start(ctx, "triage.evidence.collect")
+	defer func() {
+		span.SetAttributes(attribute.Int("triage.evidence.count", len(r.rec.Evidence)), attribute.Int("triage.diagnostic.count", len(r.rec.ToolExecutions)))
+		if err != nil || r.progressErr != nil {
+			span.SetStatus(codes.Error, "could not collect evidence")
+		}
+		span.End()
+	}()
 	if res, ok := r.run(ctx, diagnostics.GetNamespace, diagnostics.Input{}); ok && res.Health == domain.Down {
 		return nil
 	}

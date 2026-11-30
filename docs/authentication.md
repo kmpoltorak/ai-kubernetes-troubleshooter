@@ -6,7 +6,7 @@ base minikube deployment. Restart the application after changing the setting.
 Use it only where clients with network access may read all incident data.
 
 `AUTH_ENABLED=true` delegates credential validation to OAuth2 Proxy. The backend
-checks UI, API and metrics requests itself, so bypassing an ingress does not
+checks UI, API, MCP and metrics requests itself, so bypassing an ingress does not
 bypass authentication. `/health` and `/ready` are public and contain no incident
 data; readiness checks the authentication service when authentication is enabled.
 
