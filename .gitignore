@@ -19,8 +19,6 @@ kubeconfig*
 .DS_Store
 
 # Local working notes — not published
-AGENTS.md
-CLAUDE.md
 report-*
 plan-*
 IMPLEMENTATION_PLAN.md
