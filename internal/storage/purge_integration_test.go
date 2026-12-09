@@ -139,21 +139,22 @@ func TestPurgeEligibility(t *testing.T) {
 		name   string
 		status domain.InvestigationStatus
 		sql    string
+		at     any
 	}{
-		{"running", domain.InvestigationRunning, ""},
-		{"running with old completion", domain.InvestigationRunning, `UPDATE investigations SET completed_at='1999-12-31' WHERE incident_id=$1`},
-		{"missing completion", domain.InvestigationFailed, `UPDATE investigations SET completed_at=NULL WHERE incident_id=$1`},
-		{"recent completion", domain.InvestigationFailed, `UPDATE investigations SET completed_at='2000-01-02' WHERE incident_id=$1`},
-		{"completion at cutoff", domain.InvestigationFailed, `UPDATE investigations SET completed_at='2000-01-01' WHERE incident_id=$1`},
-		{"start at cutoff", domain.InvestigationFailed, `UPDATE investigations SET started_at='2000-01-01' WHERE incident_id=$1`},
-		{"new incident", "", `UPDATE incidents SET created_at='2000-01-01' WHERE id=$1`},
-		{"recent activity", "", `UPDATE incidents SET updated_at='2000-01-01' WHERE id=$1`},
+		{"running", domain.InvestigationRunning, "", nil},
+		{"running with old completion", domain.InvestigationRunning, `UPDATE investigations SET completed_at=$2 WHERE incident_id=$1`, purgeBefore.Add(-24 * time.Hour)},
+		{"missing completion", domain.InvestigationFailed, `UPDATE investigations SET completed_at=$2 WHERE incident_id=$1`, nil},
+		{"recent completion", domain.InvestigationFailed, `UPDATE investigations SET completed_at=$2 WHERE incident_id=$1`, purgeBefore.Add(24 * time.Hour)},
+		{"completion at cutoff", domain.InvestigationFailed, `UPDATE investigations SET completed_at=$2 WHERE incident_id=$1`, purgeBefore},
+		{"start at cutoff", domain.InvestigationFailed, `UPDATE investigations SET started_at=$2 WHERE incident_id=$1`, purgeBefore},
+		{"new incident", "", `UPDATE incidents SET created_at=$2 WHERE id=$1`, purgeBefore},
+		{"recent activity", "", `UPDATE incidents SET updated_at=$2 WHERE id=$1`, purgeBefore},
 	}
 	for _, tc := range cases {
 		inc, _ := purgeFixture(t, s, tc.status)
 		if tc.sql != "" {
-			if _, err := s.pool.Exec(ctx, tc.sql, inc.ID); err != nil {
-				t.Fatal(err)
+			if _, err := s.pool.Exec(ctx, tc.sql, inc.ID, tc.at); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
 			}
 		}
 	}
