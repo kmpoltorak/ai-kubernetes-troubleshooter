@@ -126,8 +126,8 @@ kubectl config --kubeconfig="$KC" set-context troubleshooter --cluster="$CLUSTER
 kubectl config --kubeconfig="$KC" use-context troubleshooter
 rm /tmp/troubleshooter-ca.crt
 
-kubectl --kubeconfig="$KC" -n payments get deployments   # must work
-kubectl --kubeconfig="$KC" -n payments delete pod x      # must be Forbidden
+kubectl --kubeconfig="$KC" -n payments get deployments       # must work
+kubectl --kubeconfig="$KC" -n payments auth can-i delete pods # must print no
 ```
 
 The app runs as user 65532 inside the container. On Linux, let that user read
@@ -149,11 +149,16 @@ The cluster's name in the app comes from the kubeconfig, so it is `$CLUSTER`
 from step 5.2. To choose another, set `KUBERNETES_CLUSTER_NAME`. You must set it
 when that name is not a lowercase DNS name, for example an EKS ARN.
 
-**5.4 Start in live mode.** Add `-f docker-compose.live.yml`. Keep
-`-f docker-compose.external-db.yml` if you used it in step 4.
+**5.4 Start in live mode.** Add `-f docker-compose.live.yml` to the Compose
+command from step 4. Choose the command for your database setup.
 
 ```bash
+# Database on a reachable host
 docker compose -f docker-compose.yml -f docker-compose.live.yml up -d --build
+
+# Database in another Docker network from step 4
+docker compose -f docker-compose.yml -f docker-compose.live.yml \
+  -f docker-compose.external-db.yml up -d --build
 ```
 
 The UI header shows `mode: live` and `1 cluster reachable`. The form now lists
@@ -192,11 +197,12 @@ LLM_MODEL=gpt-6-luna         # an exact model name your key can use
 OPENAI_API_KEY=...           # ANTHROPIC_API_KEY or GEMINI_API_KEY for the others
 ```
 
-Then run your start command again with `--force-recreate app` at the end, for
-example:
+Keep the same Compose files as your running installation and recreate `app`.
+This example uses a live cluster and a database container on another Docker network.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.live.yml up -d --force-recreate app
+docker compose -f docker-compose.yml -f docker-compose.live.yml \
+  -f docker-compose.external-db.yml up -d --force-recreate app
 ```
 
 At startup the app checks the model against the provider's list for your key.

@@ -6,7 +6,7 @@ A Go service that investigates broken Kubernetes workloads (Deployment,
 StatefulSet, DaemonSet, Job, CronJob, Service, Pod, Ingress,
 PersistentVolumeClaim or HorizontalPodAutoscaler). It runs a fixed, read-only diagnostic plan against the cluster, turns
 the results into structured evidence with signals such as `OOMKilled` or
-`SelectorMismatch`, and has an LLM or a built-in rules engine write a
+`SelectorMismatch`, and has an LLM or a built-in rules engine write an
 assessment of observed faults, hypotheses and missing data, validated before storage. It runs offline
 against simulated clusters, or live with a read-only ServiceAccount.
 
@@ -35,12 +35,16 @@ $ curl -s -X POST localhost:8080/api/v1/incidents/$ID/investigate -d '{"scenario
 
 ## Install
 
-Requires Docker with Compose and your own PostgreSQL (tested with 17); the app
-creates its tables at start. Go 1.27+ (and Node 22 for the UI) only to run
-outside Docker.
-Releases follow SemVer from 1.0.0. Compose builds the checkout; to run a published
-release, set `APP_IMAGE` (see [configuration](docs/configuration.md)). For a
+Requires Docker with Compose and your own PostgreSQL (tested with 17). The app
+creates its tables at start. To build from source outside Docker, use the Go
+version in [go.mod](go.mod) (currently 1.27.4) or newer, and Node 22 for the UI.
+Releases follow SemVer from 1.0.0. Compose builds the checkout by default. To run
+a published release, set `APP_IMAGE` (see [configuration](docs/configuration.md)). For a
 digest-pinned Kubernetes image and manifests, see [releases](docs/releases.md).
+
+For a published image, use the guides served by that image at `/docs/`.
+Published images include read-only MCP and OpenTelemetry triage instrumentation
+from `v1.9.0` onward.
 
 ```bash
 git clone https://github.com/kmpoltorak/ai-kubernetes-troubleshooter.git
