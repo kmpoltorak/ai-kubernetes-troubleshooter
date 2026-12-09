@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.8.0...v1.9.0) (2026-12-09)
+
+
+### Features
+
+* add triage observability and read-only MCP ([#118](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/issues/118)) ([ce8c188](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/ce8c1882ece12eec6b54f9976b507f14eee4a70d))
+
+
+### Bug Fixes
+
+* complete triage analysis tracing coverage ([#120](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/issues/120)) ([7e0fed7](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/7e0fed7074638210a5c0b7b2e33064ad8d6c282d))
+
 ## [1.8.0](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.7.0...v1.8.0) (2026-11-07)
 
 
