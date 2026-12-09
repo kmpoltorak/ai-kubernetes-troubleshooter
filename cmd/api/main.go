@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel"
 
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/api"
@@ -104,8 +103,6 @@ func run(args []string) error {
 		return err
 	}
 
-	// The OTLP SDK can include raw environment header values in its parse logs.
-	otel.SetLogger(logr.Discard())
 	tracing, err := observability.NewTraceProvider(ctx)
 	if err != nil {
 		log.Warn("could not set up tracing", "error", err)

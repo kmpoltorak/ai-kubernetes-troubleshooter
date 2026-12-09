@@ -14,6 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -487,5 +492,75 @@ func TestInvestigateCustomResource(t *testing.T) {
 	e.store = newMemStore(inc)
 	if _, err := e.Investigate(context.Background(), inc.ID, Options{}); !errors.Is(err, domain.ErrTargetNotAllowed) {
 		t.Fatalf("unconfigured custom resource investigated: %v", err)
+	}
+}
+
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	return recorder
+}
+
+func endedSpan(t *testing.T, recorder *tracetest.SpanRecorder, name string) sdktrace.ReadOnlySpan {
+	t.Helper()
+	for _, span := range recorder.Ended() {
+		if span.Name() == name {
+			return span
+		}
+	}
+	t.Fatalf("no %s span", name)
+	return nil
+}
+
+func spanAttr(span sdktrace.ReadOnlySpan, key string) attribute.Value {
+	for _, kv := range span.Attributes() {
+		if string(kv.Key) == key {
+			return kv.Value
+		}
+	}
+	return attribute.Value{}
+}
+
+// The analysis span carries the engine's verdict, including validation the provider span cannot see.
+func TestAnalysisSpan(t *testing.T) {
+	for _, tc := range []struct {
+		provider llm.Provider
+		failed   bool
+	}{{llm.RulesProvider{}, false}, {invalidProvider{}, true}} {
+		recorder := recordSpans(t)
+		inc := incident(domain.ResourceDeployment, "payment-service")
+		_, _ = newEngine(newMemStore(inc), sim(t), tc.provider).Investigate(context.Background(), inc.ID, Options{Scenario: "oom_killed"})
+		span := endedSpan(t, recorder, "triage.analysis")
+		if spanAttr(span, "triage.analyzer").AsString() != tc.provider.Name() {
+			t.Errorf("%s: analyzer attribute missing: %v", tc.provider.Name(), span.Attributes())
+		}
+		if tc.failed {
+			if span.Status().Code != codes.Error || spanAttr(span, "error.type").AsString() != "invalid_output" {
+				t.Errorf("rejected analysis not marked: %v %v", span.Status(), span.Attributes())
+			}
+		} else if span.Status().Code == codes.Error || spanAttr(span, "triage.verdict").AsString() != "observed_fault" {
+			t.Errorf("rules analysis span: %v %v", span.Status(), span.Attributes())
+		}
+	}
+}
+
+func TestCollectSpanMarksUnreadableTarget(t *testing.T) {
+	recorder := recordSpans(t)
+	inc := incident(domain.ResourceDeployment, "payment-service")
+	clusters := clustersFunc(func(t domain.Target, _ string) (kube.Cluster, string, error) {
+		c, err := simulation.Build("healthy", t)
+		c.Client.(*fake.Clientset).PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "deployments"}, t.ResourceName, errors.New("rbac"))
+		})
+		return c, "healthy", err
+	})
+	rec, _ := newEngine(newMemStore(inc), clusters, llm.RulesProvider{}).Investigate(context.Background(), inc.ID, Options{})
+	span := endedSpan(t, recorder, "triage.evidence.collect")
+	if span.Status().Code != codes.Error ||
+		spanAttr(span, "triage.diagnostic.count").AsInt64() != int64(len(rec.ToolExecutions)) ||
+		spanAttr(span, "triage.evidence.count").AsInt64() != int64(len(rec.Evidence)) {
+		t.Fatalf("collect span: %v %v (record: %d executions, %d evidence)", span.Status(), span.Attributes(), len(rec.ToolExecutions), len(rec.Evidence))
 	}
 }

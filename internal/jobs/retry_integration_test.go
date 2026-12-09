@@ -18,6 +18,9 @@ import (
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/kube"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/llm"
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/simulation"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -64,6 +67,10 @@ func TestWorkerRetriesOnlyTransientTargetFailures(t *testing.T) {
 			name = "403 terminal"
 		}
 		t.Run(name, func(t *testing.T) {
+			recorder := tracetest.NewSpanRecorder()
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+			t.Cleanup(func() { otel.SetTracerProvider(previous) })
 			s, pool := workerDB(t)
 			inc := workerIncident(t, s, pool)
 			clusters, err := simulation.NewClusters("healthy")
@@ -93,6 +100,23 @@ func TestWorkerRetriesOnlyTransientTargetFailures(t *testing.T) {
 			} else {
 				if done.Job.Status != domain.InvestigationCompleted || done.Job.Attempts != 3 || target.calls.Load() != 3 || provider.calls.Load() != 1 || done.Result.Report == nil {
 					t.Fatalf("transient target not recovered: %+v reads=%d llm=%d", done, target.calls.Load(), provider.calls.Load())
+				}
+				var waits int
+				for _, span := range recorder.Ended() {
+					if span.Name() != "triage.queue.wait" {
+						continue
+					}
+					waits++
+					if retried := span.StartTime().After(accepted.Job.CreatedAt); retried != (waits > 1) {
+						t.Errorf("queue span %d starts at %v, job accepted at %v", waits, span.StartTime(), accepted.Job.CreatedAt)
+					}
+					// The completed job retains the last retry's scheduled start time.
+					if waits == done.Job.Attempts && !span.StartTime().Equal(done.Job.NextRunAt) {
+						t.Errorf("last queue span starts at %v, scheduled at %v", span.StartTime(), done.Job.NextRunAt)
+					}
+				}
+				if waits != 3 {
+					t.Errorf("queue spans = %d, want one per attempt", waits)
 				}
 			}
 		})

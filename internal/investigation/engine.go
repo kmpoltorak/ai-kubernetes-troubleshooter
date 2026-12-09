@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/diagnostics"
@@ -540,6 +541,9 @@ func (e *Engine) analyze(ctx context.Context, log *slog.Logger, inc domain.Incid
 		}
 	}
 	in := llm.AnalysisInput{Incident: inc, Evidence: rec.Evidence, Failed: failed, Limitations: limits}
+	// Covers the rules analyzer and the engine's own validation, which provider spans cannot see.
+	ctx, span := otel.Tracer("troubleshooter/investigation").Start(ctx, "triage.analysis", trace.WithAttributes(attribute.String("triage.analyzer", provider)))
+	defer span.End()
 	analysis, err := e.provider.Analyze(ctx, in)
 	observability.LLMRequestDuration.WithLabelValues(provider).Observe(time.Since(start).Seconds())
 	analysis.MissingData = withRequiredContext(analysis.MissingData, in.MissingData())
@@ -564,11 +568,14 @@ func (e *Engine) analyze(ctx context.Context, log *slog.Logger, inc domain.Incid
 		}
 		observability.LLMRequestsTotal.WithLabelValues(provider, "error").Inc()
 		observability.LLMFailuresTotal.WithLabelValues(provider, reason).Inc()
+		span.SetAttributes(attribute.String("error.type", reason))
+		span.SetStatus(codes.Error, reason)
 		// The error never contains the raw model response, only a summary.
 		log.ErrorContext(ctx, "analysis failed", "provider", provider, "reason", reason, "error", err)
 		return fmt.Errorf("analysis by %s failed: %w", provider, redact.Error(err))
 	}
 	observability.LLMRequestsTotal.WithLabelValues(provider, "ok").Inc()
+	span.SetAttributes(attribute.String("triage.verdict", analysis.Verdict))
 	rec.Report = &domain.Report{ID: domain.NewID(), Provider: provider, Analysis: analysis,
 		RemediationActions: domain.RemediationActions(analysis), CreatedAt: time.Now().UTC()}
 	log.InfoContext(ctx, "analysis completed", "provider", provider, "root_cause", analysis.RootCause, "verdict", analysis.Verdict, "support", analysis.Support)

@@ -33,9 +33,11 @@ one trace with its job UUID and attempt number. The `triage.queue.wait` span
 covers acceptance to claim for the first attempt and eligibility to claim for
 a retry. Jobs that expire before a claim appear in the SLI metrics.
 `triage.evidence.collect` shows the duration, evidence count and
-diagnostic count. OpenAI, Anthropic and Gemini spans include model, elapsed time,
-and input and output tokens when reported by the provider. The rules analyzer
-runs locally. Trace attributes omit prompts, logs and diagnostic content.
+diagnostic count. `triage.analysis` covers every analyzer, including rules, with
+the verdict, or `error.type` (`request`, `invalid_output`, `input_limit`) when
+the analysis or its validation fails. Under it, OpenAI, Anthropic and Gemini
+spans include model, elapsed time, and input and output tokens when reported by
+the provider. Trace attributes omit prompts, logs and diagnostic content.
 
 Scrape `/metrics` on each replica and import the
 [Grafana dashboard](../deployments/grafana/dashboards/kubernetes-troubleshooter.json)

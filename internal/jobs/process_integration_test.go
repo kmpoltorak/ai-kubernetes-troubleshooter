@@ -123,20 +123,23 @@ func TestDurableWorkerTrace(t *testing.T) {
 	for _, span := range recorder.Ended() {
 		spans[span.Name()] = span
 	}
-	root, queue, evidence, client := spans["triage.run"], spans["triage.queue.wait"], spans["triage.evidence.collect"], spans["chat fixture"]
-	if root == nil || queue == nil || evidence == nil || client == nil {
+	root, queue, evidence, analysis, client := spans["triage.run"], spans["triage.queue.wait"], spans["triage.evidence.collect"], spans["triage.analysis"], spans["chat fixture"]
+	if root == nil || queue == nil || evidence == nil || analysis == nil || client == nil {
 		t.Fatalf("missing spans: %v", spans)
 	}
-	for _, span := range []sdktrace.ReadOnlySpan{queue, evidence, client} {
+	for _, span := range []sdktrace.ReadOnlySpan{queue, evidence, analysis} {
 		if span.SpanContext().TraceID() != root.SpanContext().TraceID() || span.Parent().SpanID() != root.SpanContext().SpanID() {
 			t.Errorf("%s is outside the job trace", span.Name())
 		}
 	}
+	if client.Parent().SpanID() != analysis.SpanContext().SpanID() {
+		t.Error("the provider span is outside the analysis span")
+	}
 	if !queue.StartTime().Equal(accepted.Job.CreatedAt) || !queue.EndTime().Equal(result.Result.Investigation.StartedAt) {
 		t.Errorf("queue span uses wrong timestamps: %v to %v", queue.StartTime(), queue.EndTime())
 	}
-	if root.Status().Code != codes.Error || client.Status().Code != codes.Error || evidence.Status().Code == codes.Error {
-		t.Errorf("wrong span statuses: root=%v client=%v evidence=%v", root.Status(), client.Status(), evidence.Status())
+	if root.Status().Code != codes.Error || client.Status().Code != codes.Error || analysis.Status().Code != codes.Error || evidence.Status().Code == codes.Error {
+		t.Errorf("wrong span statuses: root=%v analysis=%v client=%v evidence=%v", root.Status(), analysis.Status(), client.Status(), evidence.Status())
 	}
 }
 
