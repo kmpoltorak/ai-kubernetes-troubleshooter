@@ -5,8 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-logr/logr/funcr"
+	"go.opentelemetry.io/otel"
 
 	otlp "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
@@ -74,5 +78,25 @@ func TestTraceProviderExportsOTLP(t *testing.T) {
 		t.Fatal("OTEL_SERVICE_NAME override missing")
 	default:
 		t.Fatal("no trace exported on shutdown")
+	}
+}
+
+// The SDK logs an OTLP header entry it cannot parse verbatim; a mistyped secret must not reach any log.
+func TestTraceProviderSilencesSDKLogs(t *testing.T) {
+	var logged strings.Builder
+	otel.SetLogger(funcr.New(func(prefix, args string) { logged.WriteString(prefix + args) }, funcr.Options{Verbosity: 10}))
+	t.Setenv("OTEL_SDK_DISABLED", "false")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector.example.com:4318")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "synthetic-otlp-secret")
+	provider, err := NewTraceProvider(t.Context())
+	if err != nil || provider == nil {
+		t.Fatalf("tracing provider: %v, %v", provider, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_ = provider.Shutdown(ctx)
+	if strings.Contains(logged.String(), "synthetic-otlp-secret") {
+		t.Fatalf("OTLP header value logged: %s", logged.String())
 	}
 }

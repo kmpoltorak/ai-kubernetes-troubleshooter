@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/go-logr/logr"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -26,6 +28,8 @@ func NewTraceProvider(ctx context.Context) (*sdktrace.TracerProvider, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return nil, errors.New("OTLP trace endpoint must be an HTTP(S) URL without user credentials")
 	}
+	// The OTLP SDK logs raw OTEL_EXPORTER_OTLP_HEADERS entries it cannot parse.
+	otel.SetLogger(logr.Discard())
 	res, err := resource.New(ctx,
 		resource.WithAttributes(semconv.ServiceName("ai-kubernetes-troubleshooter")),
 		resource.WithFromEnv(),
