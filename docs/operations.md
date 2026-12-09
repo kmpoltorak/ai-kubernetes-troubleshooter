@@ -19,6 +19,9 @@ example when the database disk is full.
 
 ## Observability
 
+Published images include OpenTelemetry triage traces and the metrics for the
+Grafana triage SLIs from `v1.9.0` onward.
+
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the OTLP/HTTP base URL of a Tempo
 distributor or an OpenTelemetry Collector that forwards to Tempo. For example,
 add `OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.monitoring.svc:4318` to

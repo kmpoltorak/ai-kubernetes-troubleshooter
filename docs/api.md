@@ -35,6 +35,8 @@ Jobs survive client disconnects. See [queue, retries and upgrade instructions](d
 
 ## MCP
 
+In published images, the read-only `/mcp` endpoint requires `v1.9.0` or later.
+
 Point a Streamable HTTP MCP client at `http://localhost:8080/mcp` for local use
 or `https://troubleshooter.internal.example.com/mcp` for an authenticated
 installation. For the latter, configure the client's `Authorization: Bearer <JWT>`
