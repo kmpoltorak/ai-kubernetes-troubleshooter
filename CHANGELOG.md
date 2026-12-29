@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.9.0...v1.9.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* bump Go to 1.27.5 and x/net to v0.64.0 ([#124](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/issues/124)) ([7f5c012](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/7f5c0120a73fe29c9f797107caff66871b71ac92))
+
 ## [1.9.0](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.8.0...v1.9.0) (2026-12-09)
 
 
