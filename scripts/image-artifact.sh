@@ -6,6 +6,8 @@ command=${1:?create, verify or publish}
 dir=${2:?artifact directory}
 image="$dir/image.oci.tar"
 metadata="$dir/metadata.json"
+arch=${IMAGE_ARCH:-amd64} # amd64 is the tested candidate; arm64 gets its own tag
+case "$arch" in amd64) suffix= ;; arm64) suffix=-arm64 ;; *) echo 'expected amd64 or arm64' >&2; exit 2 ;; esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/akt-artifact.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -29,8 +31,8 @@ verify() {
   [ "sha256:$(hash "$work/manifest.json")" = "$(jq -r .manifest_digest "$metadata")" ]
   [ "$(jq -r .config.digest "$work/manifest.json")" = "$(jq -r .config_digest "$metadata")" ]
   skopeo --command-timeout 2m inspect --config "oci-archive:$image" > "$work/config.json"
-  jq -e --slurpfile m "$metadata" '
-    .os == "linux" and .architecture == "amd64" and
+  jq -e --arg arch "$arch" --slurpfile m "$metadata" '
+    .os == "linux" and .architecture == $arch and
     .config.Labels["org.opencontainers.image.version"] == $m[0].version and
     .config.Labels["org.opencontainers.image.revision"] == $m[0].revision and
     .config.Labels["org.opencontainers.image.created"] == $m[0].built_at
@@ -47,7 +49,7 @@ case "$command" in
     [[ "$built_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
     jq -en --arg stamp "$built_at" '($stamp | fromdateiso8601 | todateiso8601) == $stamp' >/dev/null
     mkdir "$dir"
-    docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+    docker buildx build --platform "linux/$arch" --provenance=false --sbom=false \
       --build-arg "BUILD_VERSION=$version" --build-arg "BUILD_REVISION=$revision" \
       --build-arg "BUILD_TIME=$built_at" \
       --output "type=oci,name=ghcr.io/kmpoltorak/ai-kubernetes-troubleshooter:candidate,dest=$image" .
@@ -64,7 +66,7 @@ case "$command" in
     valid_version "$version"
     repository=${3:?destination repository}
     [[ "$repository" =~ ^[a-z0-9][a-z0-9./:_-]+$ ]]
-    ref="$repository:$version"
+    ref="$repository:$version$suffix"
     skopeo --command-timeout 10m copy --all --preserve-digests --retry-times 2 \
       --digestfile "$work/published.digest" "oci-archive:$image" "docker://$ref"
     [ "$(cat "$work/published.digest")" = "$(jq -r .manifest_digest "$metadata")" ]

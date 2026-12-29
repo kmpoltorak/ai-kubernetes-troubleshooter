@@ -40,8 +40,13 @@ commit. The **Release** workflow then:
 3. copies the tested OCI archive to
    `ghcr.io/kmpoltorak/ai-kubernetes-troubleshooter:X.Y.Z`, requiring its digest to
    be preserved, and verifies the remote manifest;
-4. attaches `metadata.json` and the base/auth Kubernetes manifests pinned to the
-   image digest, adds the digest to the release notes, and publishes the draft.
+4. copies an arm64 image of the same commit to `X.Y.Z-arm64` in the same way. It is
+   built and its metadata is checked, but no Kubernetes job runs it;
+5. attaches `metadata.json`, the base/auth Kubernetes manifests pinned to the amd64
+   digest, and binaries for Linux and macOS (amd64, arm64) with `checksums.txt`, adds
+   both digests to the release notes, and publishes the draft.
+
+The arm64 image and the binaries are built by the read-only `extras` job.
 
 Only the publish job gets package and repository write permissions, and only after
 all checks pass. No `latest` tag is created. Registry tags can be changed by anyone
@@ -60,14 +65,16 @@ GitHub release. Review and configure the namespace policy, database Secret,
 ingress and, for authentication, the [OIDC settings](authentication.md) before
 applying it. The base variant has authentication disabled. PostgreSQL is external;
 release assets contain neither database credentials nor auth secrets. The image
-reference is already pinned; do not replace it with a floating tag.
+reference is already pinned to amd64; on arm64 nodes use the arm64 digest from the release notes.
+Do not replace it with a floating tag.
 
 ## Local verification
 
 `scripts/image-artifact.sh create DIR VERSION REVISION UTC_TIME` exports a new
 candidate from the current working tree. It requires Docker Buildx with OCI
 export support, Skopeo, jq and shasum. Versions are `ci` or SemVer `X.Y.Z`; revision is
-a full lowercase Git SHA and time has the form `2026-01-01T12:34:56Z`.
+a full lowercase Git SHA and time has the form `2026-01-01T12:34:56Z`. Set
+`IMAGE_ARCH=arm64` for an arm64 candidate.
 
 ```bash
 bash scripts/image-artifact.sh verify /path/to/candidate

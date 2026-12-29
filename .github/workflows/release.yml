@@ -52,8 +52,45 @@ jobs:
     with:
       version: ${{ needs.release-please.outputs.version }}
 
+  # Read-only like the checks: npm and Go builds never run next to the write token.
+  extras:
+    needs: [release-please, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: docker/setup-buildx-action@v4
+      - name: Install image transport
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Build the arm64 image and the binaries
+        env:
+          BUILD_VERSION: ${{ needs.release-please.outputs.version }}
+          BUILD_REVISION: ${{ github.sha }}
+        run: |
+          BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          export BUILD_TIME
+          mkdir extras
+          IMAGE_ARCH=arm64 bash scripts/image-artifact.sh create extras/arm64 "$BUILD_VERSION" "$BUILD_REVISION" "$BUILD_TIME"
+          make release
+          mkdir extras/binaries
+          cp dist/*.tar.gz dist/checksums.txt extras/binaries/
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-extras
+          path: extras/
+          retention-days: 3
+          if-no-files-found: error
+
   publish:
-    needs: [release-please, checks]
+    needs: [release-please, checks, extras]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -67,6 +104,10 @@ jobs:
         with:
           name: ${{ needs.checks.outputs.image_artifact }}
           path: candidate
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-extras
+          path: extras
       - name: Install image transport
         run: sudo apt-get update && sudo apt-get install -y skopeo
       - name: Verify source metadata
@@ -76,6 +117,10 @@ jobs:
           bash scripts/image-artifact.sh verify candidate
           test "$(jq -r .revision candidate/metadata.json)" = "$GITHUB_SHA"
           test "$(jq -r .version candidate/metadata.json)" = "$VERSION"
+          IMAGE_ARCH=arm64 bash scripts/image-artifact.sh verify extras/arm64
+          test "$(jq -r .revision extras/arm64/metadata.json)" = "$GITHUB_SHA"
+          test "$(jq -r .version extras/arm64/metadata.json)" = "$VERSION"
+          (cd extras/binaries && sha256sum --strict --check checksums.txt)
       - name: Promote without rebuilding and publish the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,10 +135,13 @@ jobs:
           bash scripts/release-manifests.sh candidate "$repository" release-assets
           printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           bash scripts/image-artifact.sh publish candidate "$repository"
+          IMAGE_ARCH=arm64 bash scripts/image-artifact.sh publish extras/arm64 "$repository"
           digest=$(jq -r .manifest_digest candidate/metadata.json)
-          printf 'Image: %s@%s\nSource: %s\nPlatform: Linux amd64\n\nBoth Kubernetes CI jobs tested this artifact. Configure database, namespace policy and authentication before installation.\n\n' \
-            "$repository" "$digest" "$GITHUB_SHA" > "$work/notes.md"
+          arm64_digest=$(jq -r .manifest_digest extras/arm64/metadata.json)
+          printf 'Image (Linux amd64): %s@%s\nImage (Linux arm64): %s@%s\nSource: %s\n\nThe Kubernetes CI tested the amd64 image. The arm64 image and the binaries come from the same commit but were only built. Configure database, namespace policy and authentication before installation.\n\n' \
+            "$repository" "$digest" "$repository" "$arm64_digest" "$GITHUB_SHA" > "$work/notes.md"
           gh release view "v$VERSION" --json body --jq .body >> "$work/notes.md"
           gh release upload "v$VERSION" \
-            candidate/metadata.json release-assets/kubernetes.yaml release-assets/kubernetes-authenticated.yaml
+            candidate/metadata.json release-assets/kubernetes.yaml release-assets/kubernetes-authenticated.yaml \
+            extras/binaries/*.tar.gz extras/binaries/checksums.txt
           gh release edit "v$VERSION" --notes-file "$work/notes.md" --draft=false
