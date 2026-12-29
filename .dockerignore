@@ -3,6 +3,7 @@
 .env
 .env.*
 bin
+dist
 candidate
 release-assets
 # Local plans and reports; the published guides are embedded and served at /docs/.

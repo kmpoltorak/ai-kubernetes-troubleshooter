@@ -59,7 +59,7 @@ func TestReleasePublishesOnlyAfterAllChecks(t *testing.T) {
 		t.Fatal("release does not use the validated full CI workflow")
 	}
 	publish := w.Jobs["publish"]
-	if !needs(publish.Needs, "checks") || len(publish.Permissions) != 2 || publish.Permissions["packages"] != "write" || publish.Permissions["contents"] != "write" {
+	if !needs(publish.Needs, "checks") || !needs(publish.Needs, "extras") || !needs(w.Jobs["extras"].Needs, "validate") || len(publish.Permissions) != 2 || publish.Permissions["packages"] != "write" || publish.Permissions["contents"] != "write" {
 		t.Fatal("publication bypasses the tested candidate or has extra permissions")
 	}
 	for name, job := range w.Jobs {
@@ -75,6 +75,7 @@ func TestReleasePublishesOnlyAfterAllChecks(t *testing.T) {
 	order := []string{
 		`test "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = true`,
 		`bash scripts/image-artifact.sh publish candidate "$repository"`,
+		`IMAGE_ARCH=arm64 bash scripts/image-artifact.sh publish extras/arm64 "$repository"`,
 		`gh release upload "v$VERSION"`,
 		`gh release edit "v$VERSION" --notes-file "$work/notes.md" --draft=false`,
 	}

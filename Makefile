@@ -4,6 +4,8 @@ TEST_DATABASE_URL ?= postgres://troubleshooter:troubleshooter@localhost:55433/tr
 BUILD_VERSION ?= dev
 BUILD_REVISION ?= unknown
 BUILD_TIME ?=
+BUILDINFO := github.com/kmpoltorak/ai-kubernetes-troubleshooter/internal/buildinfo
+PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
 # Load .env for run/migrate targets when present.
 ifeq (,$(filter test-e2e,$(MAKECMDGOALS)))
@@ -13,7 +15,7 @@ export
 endif
 endif
 
-.PHONY: web build test test-auth test-e2e test-integration test-upgrade test-browser test-db test-db-stop lint fmt vet run migrate-up migrate-down docker-up docker-down
+.PHONY: release web build test test-auth test-e2e test-integration test-upgrade test-browser test-db test-db-stop lint fmt vet run migrate-up migrate-down docker-up docker-down
 
 # Builds the React UI into internal/api/ui/dist, which the binary embeds.
 web:
@@ -79,3 +81,13 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+# dist/ai-kubernetes-troubleshooter_<version>_<os>_<arch>.tar.gz (binary, README, LICENSE) and checksums.txt
+release: web
+	@set -e; for p in $(PLATFORMS); do \
+		os=$${p%/*}; arch=$${p#*/}; name=ai-kubernetes-troubleshooter_$(BUILD_VERSION)_$${os}_$$arch; \
+		echo "building $$name"; mkdir -p dist/$$name; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X '$(BUILDINFO).Version=$(BUILD_VERSION)' -X '$(BUILDINFO).Revision=$(BUILD_REVISION)' -X '$(BUILDINFO).BuiltAt=$(BUILD_TIME)'" -o dist/$$name/ai-kubernetes-troubleshooter ./cmd/api; \
+		cp README.md LICENSE dist/$$name/; tar -C dist -czf dist/$$name.tar.gz $$name; \
+	done
+	cd dist && shasum -a 256 *_$(BUILD_VERSION)_*.tar.gz > checksums.txt
