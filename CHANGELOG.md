@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.9.1...v1.10.0) (2026-12-29)
+
+
+### Features
+
+* publish an arm64 image and binaries ([bd55b4d](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/bd55b4dd076318c2f97c05d76020913107559419))
+* publish an arm64 image and binaries ([e503e9e](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/e503e9ebf24c91050332a78faaa57c4eff54851d))
+
 ## [1.9.1](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.9.0...v1.9.1) (2026-12-28)
 
 
