@@ -2,7 +2,7 @@ import type { BuildInfo, Incident, InvestigationRecord } from "./api";
 import { target } from "./format";
 
 // Exports contain only what the API returned, which is masked server-side.
-export interface ExportMeta {
+interface ExportMeta {
   exported_at: string;
   build: BuildInfo | null;
 }
@@ -17,7 +17,7 @@ export const aiNotice = (provider: string) =>
   provider.startsWith("rules/") ? null : `Written by ${provider}. AI can make mistakes: verify the findings and commands against the cited evidence before acting.`;
 
 // Reports without schema_version are the legacy v1 contract.
-export const schemaVersion = (record: InvestigationRecord) =>
+const schemaVersion = (record: InvestigationRecord) =>
   record.report ? record.report.analysis.schema_version ?? 1 : null;
 
 export function reportJSON(incident: Incident, record: InvestigationRecord, meta: ExportMeta): string {
