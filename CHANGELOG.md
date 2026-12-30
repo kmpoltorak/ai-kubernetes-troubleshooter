@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.10.0...v1.10.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* an icon instead of a gradient square ([35b0238](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/35b02383abe2b25e3295add19e4a3b42cd960eb5))
+* an icon instead of a gradient square ([94c6b69](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/commit/94c6b69776ed242f39c1df14f227b46b9a63392c))
+
 ## [1.10.0](https://github.com/kmpoltorak/ai-kubernetes-troubleshooter/compare/v1.9.1...v1.10.0) (2026-12-29)
 
 
