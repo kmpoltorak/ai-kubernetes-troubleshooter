@@ -59,8 +59,8 @@
 
 ## Tested scope
 
-- Live CI uses single-node kind on Kubernetes 1.37.0, Linux amd64; other
-  Kubernetes versions are untested. Other CNI implementations, clouds and cluster
+- Live CI uses single-node kind on Kubernetes 1.37.0, Linux amd64. By hand it runs
+  on one k3s 1.37.4 cluster of arm64 nodes; other Kubernetes versions are untested. Other CNI implementations, clouds and cluster
   OIDC/TLS/Ingress are not covered.
 - The OpenAI, Anthropic and Gemini clients use fake servers in CI; two models per
   provider were run against the real APIs on 18 synthetic attempts

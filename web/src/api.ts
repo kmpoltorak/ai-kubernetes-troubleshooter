@@ -72,7 +72,7 @@ export interface Incident {
   created_at: string;
 }
 
-export interface ToolExecution {
+interface ToolExecution {
   id: string;
   tool_name: string;
   status: "succeeded" | "failed";
@@ -80,7 +80,7 @@ export interface ToolExecution {
   duration_ms: number;
 }
 
-export interface Evidence {
+interface Evidence {
   id: string;
   tool_execution_id: string;
   source: string;
@@ -90,7 +90,7 @@ export interface Evidence {
   signals: string[] | null;
 }
 
-export interface Analysis {
+interface Analysis {
   schema_version?: number;
   verdict?: "observed_fault" | "suspected_fault" | "no_fault_observed" | "inconclusive";
   support?: "strong" | "limited" | "insufficient";
@@ -107,7 +107,7 @@ export interface Analysis {
   safe_commands: string[];
 }
 
-export interface RemediationAction {
+interface RemediationAction {
   id: string;
   position: number;
   kind: "recommendation" | "diagnostic_command";

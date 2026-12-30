@@ -169,7 +169,7 @@ for a digest-pinned release see [releases](docs/releases.md).
 - Authentication is off by default; enable it before exposing incident data. All admitted users see every incident.
 - Reports are advice, nothing is executed. A report written by a language model can be wrong: verify it against the cited evidence.
 - With OpenAI, Anthropic or Gemini, masked incident and diagnostic data is sent to that provider. Masking uses patterns and can miss a secret.
-- Tested on kind with Kubernetes 1.37.0 (Linux amd64) and in Chromium; other versions, clouds and browsers are untested.
+- CI tests on kind with Kubernetes 1.37.0 (Linux amd64) and in Chromium. It also runs on one k3s 1.37.4 cluster (arm64); other versions, clouds and browsers are untested.
 
 All known gaps, per area: [limitations](docs/limitations.md).
 
