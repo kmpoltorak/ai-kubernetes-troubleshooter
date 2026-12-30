@@ -5,6 +5,7 @@ import CreateIncidentForm from "./components/CreateIncidentForm";
 import IncidentList from "./components/IncidentList";
 import IncidentDetail from "./components/IncidentDetail";
 import SettingsDialog from "./components/SettingsDialog";
+import icon from "./icon.svg";
 
 const pageSize = 20;
 
@@ -95,7 +96,7 @@ export default function App() {
       <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-3">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-500" aria-hidden />
+            <img src={icon} alt="" className="size-8" />
             <div>
               <h1 className="text-sm font-semibold">Kubernetes Troubleshooter</h1>
               <p className="text-xs text-zinc-600 dark:text-zinc-400">AI-assisted workload triage<BuildLabel build={readiness?.build ?? null} /></p>

@@ -17,6 +17,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto(rules);
     await expect(page.getByText("mode: simulation")).toBeVisible();
     await expectNoViolations(page, "start");
+    // An inlined icon would be a data: URL, which the Content-Security-Policy refuses.
+    expect(await page.locator("header img").evaluate((icon: HTMLImageElement) => icon.naturalWidth)).toBeGreaterThan(0);
     await page.getByRole("button", { name: "OOM" }).click();
     await page.getByRole("button", { name: "Create incident" }).click();
     await page.getByRole("button", { name: "Run investigation" }).click();
